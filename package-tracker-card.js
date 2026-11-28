@@ -858,7 +858,16 @@ function stripHtmlTags(s) { return String(s || '').replace(/<[^>]*>/g, '').repla
 // Shared by bestStatusLine/rawStatusLine/resolveCanonicalEvents below: is
 // this raw_status a DHL NL/DPD-style machine code (SCREAMING_SNAKE) rather
 // than an already human-readable sentence (PostNL's own raw_status)?
-function isMachineCodeStatus(s) { return /^[A-Z][A-Z0-9_]*$/.test(String(s || '')); }
+function isMachineCodeStatus(s) {
+  const str = String(s || '');
+  // ALL-CAPS codes (e.g. DELIVERED, AT_DELIVERY_CENTER).
+  if (/^[A-Z][A-Z0-9_]*$/.test(str)) return true;
+  // Reverse-dotted i18n keys with no spaces (e.g. UPS's own
+  // cms.stapp.awaitingCustomerpickup, leaked through as raw_status). A real
+  // human status always has spaces, so this never catches one.
+  if (/^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+$/.test(str)) return true;
+  return false;
+}
 
 // Shared by rawStatusLine/resolveCanonicalEvents below: are these two status
 // strings effectively the same, ignoring case/underscore/whitespace
