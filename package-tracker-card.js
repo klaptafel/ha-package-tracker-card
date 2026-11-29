@@ -852,7 +852,18 @@ function stripHtmlTags(s) { return String(s || '').replace(/<[^>]*>/g, '').repla
 // Shared by bestStatusLine/rawStatusLine/resolveCanonicalEvents below: is
 // this raw_status a DHL NL/DPD-style machine code (SCREAMING_SNAKE) rather
 // than an already human-readable sentence (PostNL's own raw_status)?
-function isMachineCodeStatus(s) { return /^[A-Z][A-Z0-9_]*$/.test(String(s || '')); }
+// Reverse-dotted, space-free i18n keys (e.g. UPS's own
+// cms.stapp.awaitingCustomerpickup, leaked through as raw_status). A real
+// human status always has spaces, so this never catches one. Unlike an
+// ALL-CAPS code it carries no humanizable meaning, so it's also skipped as a
+// secondary line (see humanizeRawStatus).
+function isReverseDottedKey(s) { return /^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+$/.test(String(s || '')); }
+
+function isMachineCodeStatus(s) {
+  const str = String(s || '');
+  // ALL-CAPS codes (e.g. DELIVERED, AT_DELIVERY_CENTER), or opaque i18n keys.
+  return /^[A-Z][A-Z0-9_]*$/.test(str) || isReverseDottedKey(str);
+}
 
 // Shared by rawStatusLine/resolveCanonicalEvents below: are these two status
 // strings effectively the same, ignoring case/underscore/whitespace
@@ -1130,6 +1141,10 @@ function bestStatusLine(status, rawStatus, tr) {
 // never replacing the translated primary status line.
 function humanizeRawStatus(rawStatus) {
   if (!rawStatus) return null;
+  // Opaque i18n keys (e.g. UPS's cms.stapp.awaitingCustomerpickup) humanize
+  // into meaningless noise, so drop the secondary line entirely for them; the
+  // translated canonical status already carries the meaning.
+  if (isReverseDottedKey(rawStatus)) return null;
   const words = String(rawStatus).toLowerCase().replace(/_/g, ' ').trim();
   if (!words) return null;
   return ensurePeriod(words.charAt(0).toUpperCase() + words.slice(1));
