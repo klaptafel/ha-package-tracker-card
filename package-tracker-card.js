@@ -453,6 +453,11 @@ const TRANSLATIONS = {
     recipient: 'Recipient', recipient_desc: 'Recipient chip next to the carrier name',
     carrier_logo: 'Carrier logo', carrier_logo_desc: 'Carrier logo next to the name.', carrier_logo_link: 'Requires custom-brand-icons',
     carrier_logo_requires_carrier: 'Enable Carrier to use this setting.',
+    untrack: 'Untrack button',
+    untrack_desc: 'A button in the details to stop tracking a parcel. Only shown for carriers whose integration supports it.',
+    untrack_action: 'Stop tracking',
+    untrack_confirm: 'Tap again to confirm',
+    untrack_done: 'Removed',
     badge: 'Badge', badge_desc: 'Days until delivery, shown on the icon',
     details: 'Expandable details', details_desc: 'Show the chevron with extra info per package: event timeline, tracking code, package size, or letter scan',
     dim_delivered: 'Dim delivered packages', dim_delivered_desc: 'Show delivered packages at reduced opacity',
@@ -536,6 +541,11 @@ const TRANSLATIONS = {
     recipient: 'Ontvanger', recipient_desc: 'Ontvanger-chip naast de bezorgdienstnaam',
     carrier_logo: 'Bezorgdienst logo', carrier_logo_desc: 'Logo van de bezorgdienst naast de naam.', carrier_logo_link: 'Vereist custom-brand-icons',
     carrier_logo_requires_carrier: 'Zet Bezorgdienst aan om deze instelling te gebruiken.',
+    untrack: 'Niet-meer-volgen-knop',
+    untrack_desc: 'Een knop in de details om een pakket niet meer te volgen. Alleen zichtbaar bij vervoerders die dit ondersteunen.',
+    untrack_action: 'Niet meer volgen',
+    untrack_confirm: 'Nogmaals tikken om te bevestigen',
+    untrack_done: 'Verwijderd',
     badge: 'Badge', badge_desc: 'Dagen tot levering, weergegeven op het icoon',
     details: 'Uitklapbare details', details_desc: 'Toon de chevron met extra info per pakket: tijdlijn, tracking code, pakketformaat, of brief-scan',
     dim_delivered: 'Dim bezorgde pakketten', dim_delivered_desc: 'Bezorgde pakketten met verminderde helderheid weergeven',
@@ -2513,6 +2523,7 @@ const CARD_DEFAULTS = {
     brand_icon:     true,
     hide_when_empty: false,
     details:        true,
+    untrack:        true,
   },
   filter: {
     state: 'all',
@@ -2741,6 +2752,13 @@ const CARD_CSS = `
     cursor: pointer; display: flex; align-items: center; gap: 4px; user-select: none;
   }
   .tracking-code:hover { color: var(--primary-color); }
+  .untrack {
+    margin-top: 6px;
+    font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
+    cursor: pointer; display: flex; align-items: center; gap: 4px; user-select: none;
+  }
+  .untrack:hover, .untrack.armed { color: var(--error-color, #db4437); }
+  .untrack.armed { font-weight: 500; }
   .package-size {
     margin-top: 10px;
     font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
@@ -3036,6 +3054,44 @@ function renderRow(item, show, tr, openItems, hass) {
         }
       });
       detail.appendChild(tc);
+    }
+
+    // Untrack: a button to stop tracking this parcel, shown only when the
+    // carrier's own integration exposes an untrack_parcel service. This is a
+    // generic capability check (hass.services[platform].untrack_parcel), not a
+    // hardcoded carrier list, so any future carrier with the service gets it.
+    // Two-tap "arm then confirm" guards the one-way removal.
+    if (show.untrack !== false && item.integration && item.trackingCode
+        && hass && hass.services && hass.services[item.integration]
+        && hass.services[item.integration].untrack_parcel) {
+      const ut = mk('div', 'untrack');
+      const utIco = mkIcon('mdi:package-variant-remove', { size: '13px' });
+      const utLabel = document.createTextNode(tr.untrack_action || 'Stop tracking');
+      ut.appendChild(utIco);
+      ut.appendChild(utLabel);
+      let armTimer = null;
+      const disarm = () => {
+        ut.classList.remove('armed');
+        utIco.setAttribute('icon', 'mdi:package-variant-remove');
+        utLabel.textContent = tr.untrack_action || 'Stop tracking';
+      };
+      ut.addEventListener('click', e => {
+        e.stopPropagation();
+        if (!ut.classList.contains('armed')) {
+          ut.classList.add('armed');
+          utIco.setAttribute('icon', 'mdi:alert-outline');
+          utLabel.textContent = tr.untrack_confirm || 'Tap again to confirm';
+          clearTimeout(armTimer);
+          armTimer = setTimeout(disarm, 3000);
+          return;
+        }
+        clearTimeout(armTimer);
+        hass.callService(item.integration, 'untrack_parcel', { tracking_code: item.trackingCode });
+        ut.classList.remove('armed');
+        utIco.setAttribute('icon', 'mdi:check');
+        utLabel.textContent = tr.untrack_done || 'Removed';
+      });
+      detail.appendChild(ut);
     }
 
     chevron.addEventListener('click', () => {
@@ -4383,6 +4439,7 @@ class PackageTrackerCardEditor extends HTMLElement {
     showGroup.appendChild(mkShow(uiTr.status,    'status',    uiTr.status_desc));
     showGroup.appendChild(mkShow(uiTr.recipient, 'recipient', uiTr.recipient_desc));
     showGroup.appendChild(mkShow(uiTr.carrier,  'carrier',  uiTr.carrier_desc));
+    showGroup.appendChild(mkShow(uiTr.untrack,  'untrack',  uiTr.untrack_desc));
     const carrierOff = show.carrier === false;
     const brandRow = this._mkToggleRow(uiTr.carrier_logo, show.brand_icon !== false, carrierOff ? null : uiTr.carrier_logo_desc,
       (val) => this._fireAndRender({ ...c, show: { ...show, brand_icon: val } }),
