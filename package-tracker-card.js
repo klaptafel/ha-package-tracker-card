@@ -465,6 +465,11 @@ const TRANSLATIONS = {
     filter_direction: 'Direction', incoming: 'Incoming', outgoing: 'Outgoing',
     filter_date_label: 'Specific day', filter_date: 'Date', filter_date_desc: '0 = today  ·  -1 = yesterday  ·  1 = tomorrow  ·  Empty = no filter',
     filter_slot: 'Time slot', filter_slot_active: 'Active delivery window only', filter_slot_desc: 'Show only packages whose delivery window is currently active', filter_slot_requires_enroute: 'Set Status filter to En route to enable this.',
+    hide_tracker_entity: 'Hidden packages', hide_tracker_entity_label: 'To-do list',
+    hide_tracker_entity_desc: 'A to-do list used to remember which packages you have hidden.',
+    hide_tracker_entity_hint_before: 'Best to ', hide_tracker_entity_hint_link: 'create a new to-do list', hide_tracker_entity_hint_after: ' just for this.',
+    hide_button: 'Hide', hide_button_confirm: 'Tap again to confirm',
+    hidden_on_desc: (date) => 'Hidden on ' + date + '.',
     filter_carrier: 'Carrier', carrier_code: 'Carriers', carrier_code_desc: 'Only show packages from selected carriers',
     carrier_code_empty: 'No carriers detected yet; add a source first',
     hide_when_empty: 'Hide when empty', hide_when_empty_desc: 'Hide the card when there are no packages to show',
@@ -548,6 +553,11 @@ const TRANSLATIONS = {
     filter_direction: 'Richting', incoming: 'Ontvangen', outgoing: 'Verstuurd',
     filter_date_label: 'Specifieke dag', filter_date: 'Datum', filter_date_desc: '0 = vandaag  ·  -1 = gisteren  ·  1 = morgen  ·  Leeg = geen filter',
     filter_slot: 'Tijdslot', filter_slot_active: 'Alleen actief leveringstijdslot', filter_slot_desc: 'Toont alleen pakketjes waarvan het leveringstijdslot op dit moment actief is', filter_slot_requires_enroute: 'Stel de Status filter in op Onderweg om dit in te schakelen.',
+    hide_tracker_entity: 'Verborgen pakketten', hide_tracker_entity_label: 'To-do-lijst',
+    hide_tracker_entity_desc: 'Een to-do-lijst die onthoudt welke pakketten je verborgen hebt.',
+    hide_tracker_entity_hint_before: 'Maak hiervoor het best ', hide_tracker_entity_hint_link: 'een nieuwe, lege lijst', hide_tracker_entity_hint_after: ' aan.',
+    hide_button: 'Verbergen', hide_button_confirm: 'Tik nog eens om te bevestigen',
+    hidden_on_desc: (date) => 'Verborgen op ' + date + '.',
     filter_carrier: 'Bezorgdienst', carrier_code: 'Bezorgdiensten', carrier_code_desc: 'Toon alleen pakketten van geselecteerde bezorgdiensten',
     carrier_code_empty: 'Nog geen bezorgdiensten gedetecteerd; voeg eerst een bron toe',
     hide_when_empty: 'Verberg bij leeg', hide_when_empty_desc: 'Verberg de kaart als er geen pakketjes zijn om te tonen',
@@ -2751,8 +2761,6 @@ const CARD_CSS = `
     line-height: var(--ha-line-height-condensed, 1.2);
   }
   .tracking-code {
-    margin-top: 10px;
-    font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
     cursor: pointer; display: flex; align-items: center; gap: 4px; user-select: none;
   }
   .tracking-code:hover { color: var(--primary-color); }
@@ -2761,6 +2769,21 @@ const CARD_CSS = `
     font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
     display: flex; align-items: center; gap: 4px;
   }
+  .hide-btn {
+    background: none; border: none; padding: 0; cursor: pointer;
+    font: inherit; color: inherit; display: flex; align-items: center; gap: 4px; user-select: none;
+  }
+  .hide-btn:hover { color: var(--primary-color); }
+  .hide-btn.armed, .hide-btn.armed:hover { color: var(--error-color); }
+  /* Same chip-row shape as .carrier above the fold (icon+text chips
+     separated by .carrier-sep's '·'), just placed in the detail section. */
+  .detail-chips {
+    margin-top: 10px;
+    font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
+    line-height: var(--ha-line-height-condensed, 1.2);
+    display: flex; align-items: center; gap: 3px; flex-wrap: wrap;
+  }
+  .detail-chips ha-icon { flex-shrink: 0; position: relative; top: 0; }
   .split-wrapper { display: flex; flex-direction: column; gap: 8px; }
   .empty {
     padding: 28px 16px; text-align: center; color: var(--secondary-text-color);
@@ -2839,7 +2862,7 @@ function attachImageRetry(img, hass, entityId, originalUrl, onGiveUp) {
   );
 }
 
-function renderRow(item, show, tr, openItems, hass) {
+function renderRow(item, show, tr, openItems, hass, hideTrackerEntity, onHide) {
   const hex  = item.color || 'grey';
   const days = (!item.delivered && item.deliveryDate) ? daysUntil(item.deliveryDate) : null;
 
@@ -3032,8 +3055,9 @@ function renderRow(item, show, tr, openItems, hass) {
     }
 
     // Tracking code
+    let tc = null;
     if (item.trackingCode) {
-      const tc = mk('div', 'tracking-code');
+      tc = mk('div', 'tracking-code');
       const copyIco = mkIcon('mdi:content-copy', { size: '13px' });
       const copyLabel = document.createTextNode(item.trackingCode);
       tc.appendChild(copyIco);
@@ -3050,7 +3074,54 @@ function renderRow(item, show, tr, openItems, hass) {
           copyFallback(code); doConfirm();
         }
       });
-      detail.appendChild(tc);
+    }
+
+    // Hide button: only when a to-do-list helper is configured for it (see
+    // _hideParcel/set hass() on PackageTrackerCard) -- no helper means
+    // there's nowhere to persist the hidden state, so nothing to show.
+    // Keyed on dedupKey, not trackingCode: a PostNL mail item (mapPostnlLetter)
+    // has no trackingCode at all, only its own dedupKey -- same identity the
+    // dedup-merge itself already uses, so every item type has one.
+    // Double-tap arm/confirm (tap -> "tap again to confirm" for 3s -> a
+    // second tap within that window actually hides it), same interaction
+    // shape as PR #17's own untrack button -- direct user feedback, to
+    // guard against hiding a package by accident.
+    let hideBtn = null;
+    if (hideTrackerEntity && item.dedupKey) {
+      hideBtn = mk('button', 'hide-btn');
+      const hideIco = mkIcon('mdi:eye-off-outline', { size: '13px' });
+      const hideLabel = document.createTextNode(tr.hide_button);
+      hideBtn.appendChild(hideIco);
+      hideBtn.appendChild(hideLabel);
+      let armed = false;
+      let armTimer = null;
+      hideBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!armed) {
+          armed = true;
+          hideBtn.classList.add('armed');
+          hideLabel.textContent = tr.hide_button_confirm;
+          armTimer = setTimeout(() => {
+            armed = false;
+            hideBtn.classList.remove('armed');
+            hideLabel.textContent = tr.hide_button;
+          }, 3000);
+          return;
+        }
+        clearTimeout(armTimer);
+        onHide(item);
+      });
+    }
+    // Same chip row shape as the main row's own carrier/letterbox/recipient
+    // line above (icon + text chips, separated by the same '·' as
+    // .carrier-sep) instead of each getting its own full-width row.
+    if (tc || hideBtn) {
+      const chips = mk('div', 'detail-chips');
+      let chipShown = false;
+      const addSep = () => { if (chipShown) chips.appendChild(mk('span', 'carrier-sep', '·')); chipShown = true; };
+      if (tc) { addSep(); chips.appendChild(tc); }
+      if (hideBtn) { addSep(); chips.appendChild(hideBtn); }
+      detail.appendChild(chips);
     }
 
     chevron.addEventListener('click', () => {
@@ -3180,6 +3251,12 @@ class PackageTrackerCard extends HTMLElement {
     this._cachedItems    = [];
     this._openItems      = new Set();
     this._sourceItemsCache = new Map();
+    // Tracking codes currently hidden via hide_tracker_entity's own todo
+    // list (see _hideParcel/set hass() below) -- start empty, filled in
+    // asynchronously once hass arrives, same "nothing to show yet" reasoning
+    // as _cachedItems.
+    this._hiddenKeys      = new Set();
+    this._hiddenKeysFetchedFor = undefined;
     // A real, documented LovelaceCard interface property (confirmed
     // against home-assistant/frontend's own types.ts and hui-card.ts):
     // without it, hui-card's own _setElementVisibility removes this card
@@ -3227,6 +3304,12 @@ class PackageTrackerCard extends HTMLElement {
     this._lastHashes = {};
     this._cachedItems = [];
     this._sourceItemsCache = new Map();
+    // hide_tracker_entity itself may have just changed (a different todo
+    // list, or the feature turned off/on) -- re-fetch regardless of
+    // whether its own last_updated happens to coincide with a stale value
+    // left over from a previous config.
+    this._hiddenKeys = new Set();
+    this._hiddenKeysFetchedFor = undefined;
     if (this._countdownTimer) this._startCountdownTimer();
   }
 
@@ -3254,7 +3337,68 @@ class PackageTrackerCard extends HTMLElement {
       const ts = hass.states[entity]?.last_updated ?? null;
       if (ts !== this._lastHashes[entity]) { this._lastHashes[entity] = ts; changed = true; }
     }
+    // hide_tracker_entity's own todo list -- same last_updated comparison
+    // as every source above, but fetched via a websocket call (todo/item/
+    // list) instead of read straight off the already-pushed state, since a
+    // todo entity's state/attributes never carry its actual item list (just
+    // a count). The first true per-entity async dependency in this card's
+    // render path (see connectedCallback's own waitForBrandIcons().then(...)
+    // for the only other "fetch, then re-render" shape here) -- re-renders
+    // itself once resolved rather than blocking this synchronous setter.
+    const hideEntity = this._config.hide_tracker_entity;
+    if (hideEntity) {
+      const hideTs = hass.states[hideEntity]?.last_updated ?? null;
+      if (hideTs !== this._hiddenKeysFetchedFor) {
+        this._hiddenKeysFetchedFor = hideTs;
+        hass.callWS({ type: 'todo/item/list', entity_id: hideEntity }).then((res) => {
+          // Only "needs_action" (unchecked) counts as hidden -- checking an
+          // item off in the todo list's own native more-info dialog is this
+          // card's entire "unhide" gesture, no separate UI of its own needed.
+          this._hiddenKeys = new Set(
+            (res.items || []).filter((i) => i.status === 'needs_action').map((i) => i.summary)
+          );
+          this._render();
+        }).catch(() => {});
+      }
+    } else if (this._hiddenKeys.size) {
+      this._hiddenKeys = new Set();
+      changed = true;
+    }
     if (changed) this._render();
+  }
+
+  _hideParcel(item) {
+    const hideEntity = this._config.hide_tracker_entity;
+    if (!hideEntity || !item.dedupKey) return;
+    const tr = resolveTr(this._hass.language);
+    const now = new Date();
+    // ISO, not formatAbsoluteDate's "11 december" -- this sits in the todo
+    // item's description for as long as the user leaves it unhidden/
+    // unremoved, possibly past a year boundary, so it needs the year too.
+    const isoDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const description = tr.hidden_on_desc(isoDate);
+    // Re-use an already-existing item for this exact key if one exists
+    // (most likely one the user previously checked off to unhide it)
+    // instead of always adding a new one -- found live, hiding the same
+    // package a second time kept piling up duplicate items otherwise.
+    // todo.update_item matches its `item` parameter by uid *or* summary
+    // (confirmed against home-assistant/core's own todo/services.py), so
+    // the plain key works here the same way a real uid would; only falls
+    // back to add_item once that update fails to find one.
+    // notifyOnError=false on this first attempt (confirmed against
+    // home-assistant/frontend's own connection-mixin.ts, 5th positional
+    // arg, target left undefined to reach it): not finding an item is the
+    // normal case for a package hidden for the first time, not a real
+    // error, so it shouldn't surface as a toast.
+    this._hass.callService('todo', 'update_item', {
+      entity_id: hideEntity, item: item.dedupKey, status: 'needs_action', description,
+    }, undefined, false).catch(() => {
+      this._hass.callService('todo', 'add_item', { entity_id: hideEntity, item: item.dedupKey, description }).catch(() => {});
+    });
+    // Optimistic: shown hidden immediately, not just once the next
+    // todo/item/list fetch above happens to confirm it server-side.
+    this._hiddenKeys.add(item.dedupKey);
+    this._render();
   }
 
   _collectItems() {
@@ -3390,6 +3534,9 @@ class PackageTrackerCard extends HTMLElement {
   _render() {
     if (!this._hass || !this._config) return;
     this._cachedItems = this._collectItems();
+    if (this._hiddenKeys.size) {
+      this._cachedItems = this._cachedItems.filter((i) => !i.dedupKey || !this._hiddenKeys.has(i.dedupKey));
+    }
     if (this._openItems.size) {
       const live = new Set(this._cachedItems.map(i => i.trackingCode).filter(Boolean));
       for (const code of this._openItems) if (!live.has(code)) this._openItems.delete(code);
@@ -3429,7 +3576,7 @@ class PackageTrackerCard extends HTMLElement {
     }
 
     const buildRow = (item) => {
-      const row = renderRow(item, show, tr, this._openItems, this._hass);
+      const row = renderRow(item, show, tr, this._openItems, this._hass, this._config.hide_tracker_entity, (it) => this._hideParcel(it));
       const clickableIcon = row.querySelector('.icon-wrap.clickable');
       if (clickableIcon) {
         const chevronBtn = row.querySelector('.chevron-btn');
@@ -4364,6 +4511,44 @@ class PackageTrackerCardEditor extends HTMLElement {
     const dateGroup = document.createElement('div'); dateGroup.className = 'settings-group';
     dateGroup.appendChild(this._mkNumberRow(uiTr.filter_date_label, filter.date, null, null, '', uiTr.filter_date_desc, (val) => updNoRender('date', val !== '' ? Number(val) : undefined)));
     advContent.appendChild(dateGroup);
+
+    // Hidden packages: a todo-domain helper used purely as storage for
+    // which tracking codes the per-row hide button (renderRow) has added --
+    // see FUTURE.md for the alternatives this replaced (localStorage, a
+    // companion integration) and why a todo list won out (no length limit,
+    // free native unhide UI via that entity's own more-info dialog).
+    advContent.appendChild(Object.assign(document.createElement('div'), { className: 'section-label', textContent: uiTr.hide_tracker_entity }));
+    const hideHint = document.createElement('div'); hideHint.className = 'srow-desc';
+    hideHint.style.margin = '6px 0';
+    hideHint.appendChild(document.createTextNode(uiTr.hide_tracker_entity_hint_before));
+    // my.home-assistant.io's own documented config-flow-start redirect --
+    // the exact link home-assistant.io's own local_todo docs page uses as
+    // its "Open your Home Assistant instance" button, confirmed against
+    // that page's source. local_todo is a regular integration, not a
+    // classic helper (input_text and friends) -- it has no Helpers-tab
+    // entry, only Settings -> Devices & services -> Add integration.
+    const hideLink = document.createElement('a');
+    hideLink.href = 'https://my.home-assistant.io/redirect/config_flow_start?domain=local_todo';
+    hideLink.target = '_blank';
+    hideLink.rel = 'noopener';
+    hideLink.style.color = 'var(--primary-color)';
+    hideLink.textContent = uiTr.hide_tracker_entity_hint_link;
+    hideHint.appendChild(hideLink);
+    hideHint.appendChild(document.createTextNode(uiTr.hide_tracker_entity_hint_after));
+    advContent.appendChild(hideHint);
+    const hideGroup = document.createElement('div'); hideGroup.className = 'settings-group';
+    hideGroup.appendChild(this._mkFormRow(
+      uiTr.hide_tracker_entity_label,
+      { entity: { domain: 'todo' } },
+      this._config.hide_tracker_entity || '',
+      (val) => {
+        const next = { ...this._config };
+        if (val) next.hide_tracker_entity = val; else delete next.hide_tracker_entity;
+        this._fireAndRender(next);
+      },
+      { description: uiTr.hide_tracker_entity_desc, width: '220px' },
+    ));
+    advContent.appendChild(hideGroup);
 
     root.appendChild(advBtn);
     root.appendChild(advContent);

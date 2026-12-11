@@ -62,6 +62,30 @@ Sharing one card between several people? Some carriers already report who a pack
 | `slot_active` | `false` | Active delivery window only.                                                                   |
 | `date`        | -       | Relative day. `0` = today, `1` = tomorrow, `-1` = yesterday.                                    |
 
+### Hiding packages
+
+| Option               | Default | Description                                                                                  |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| `hide_tracker_entity` | -      | Entity ID of a to-do list helper used to remember which packages you've hidden.                |
+
+Each item's expandable detail panel (packages and PostNL mail items alike) gets a "Hide"
+button once `hide_tracker_entity` is set (tap it twice within a few seconds to confirm, to
+guard against hiding one by accident). This card has no dedicated backend of its own, so
+it borrows Home Assistant's built-in to-do list feature purely as storage: hiding an item
+adds it as an item on that list, noting the date it was hidden in its description, and the
+card simply filters out anything whose entry is on that list.
+
+To set this up, create a new, empty to-do list first (**Settings > Devices & services >
+Add integration > Local to-do**, or use this
+[direct link](https://my.home-assistant.io/redirect/config_flow_start?domain=local_todo)),
+then pick it in the card's editor (Filter tab). Use a list dedicated to this purpose, not
+an existing shopping list or similar.
+
+To bring a hidden package back, open that to-do list's own entity (its more-info dialog
+shows the usual checklist) and check the item off -- the card treats only unchecked items
+as hidden, so checking one off is all "unhiding" takes. You can clear out checked-off items
+whenever you like; the card doesn't need them removed, that's just tidying.
+
 ### Appearance
 
 **Layout**
