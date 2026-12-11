@@ -1,4 +1,4 @@
-const CARD_VERSION = '2.7.0';
+const CARD_VERSION = '2.8.0';
 
 // ─── Carriers ─────────────────────────────────────────────────────────────────
 // Canonical carrier list: one entry per real-world carrier, each with its
