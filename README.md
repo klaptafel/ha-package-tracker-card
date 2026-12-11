@@ -86,6 +86,14 @@ shows the usual checklist) and check the item off -- the card treats only unchec
 as hidden, so checking one off is all "unhiding" takes. You can clear out checked-off items
 whenever you like; the card doesn't need them removed, that's just tidying.
 
+### Editing a package's name
+
+If a package's source integration offers an `update_contents` action (part of the shared
+ha-parcel-integrations contract; most carriers in that family have it), its detail panel
+gets an "Edit name" button. It opens a small dialog to type your own name for it; saving
+calls that action, so the name is stored by the integration itself, not by this card.
+Leaving it empty and saving resets it back to the automatically detected name.
+
 ### Appearance
 
 **Layout**

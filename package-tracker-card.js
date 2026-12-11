@@ -470,6 +470,9 @@ const TRANSLATIONS = {
     hide_tracker_entity_hint_before: 'Best to ', hide_tracker_entity_hint_link: 'create a new to-do list', hide_tracker_entity_hint_after: ' just for this.',
     hide_button: 'Hide', hide_button_confirm: 'Tap again to confirm',
     hidden_on_desc: (date) => 'Hidden on ' + date + '.',
+    rename_button: 'Edit name', rename_dialog_title: 'Edit name',
+    rename_dialog_placeholder: 'Leave empty to use the automatic name',
+    rename_dialog_save: 'Save', rename_dialog_cancel: 'Cancel',
     filter_carrier: 'Carrier', carrier_code: 'Carriers', carrier_code_desc: 'Only show packages from selected carriers',
     carrier_code_empty: 'No carriers detected yet; add a source first',
     hide_when_empty: 'Hide when empty', hide_when_empty_desc: 'Hide the card when there are no packages to show',
@@ -558,6 +561,9 @@ const TRANSLATIONS = {
     hide_tracker_entity_hint_before: 'Maak hiervoor het best ', hide_tracker_entity_hint_link: 'een nieuwe, lege lijst', hide_tracker_entity_hint_after: ' aan.',
     hide_button: 'Verbergen', hide_button_confirm: 'Tik nog eens om te bevestigen',
     hidden_on_desc: (date) => 'Verborgen op ' + date + '.',
+    rename_button: 'Naam bewerken', rename_dialog_title: 'Naam bewerken',
+    rename_dialog_placeholder: 'Laat leeg voor de automatische naam',
+    rename_dialog_save: 'Opslaan', rename_dialog_cancel: 'Annuleren',
     filter_carrier: 'Bezorgdienst', carrier_code: 'Bezorgdiensten', carrier_code_desc: 'Toon alleen pakketten van geselecteerde bezorgdiensten',
     carrier_code_empty: 'Nog geen bezorgdiensten gedetecteerd; voeg eerst een bron toe',
     hide_when_empty: 'Verberg bij leeg', hide_when_empty_desc: 'Verberg de kaart als er geen pakketjes zijn om te tonen',
@@ -2769,12 +2775,12 @@ const CARD_CSS = `
     font-size: var(--ha-font-size-xs, 11px); color: var(--secondary-text-color);
     display: flex; align-items: center; gap: 4px;
   }
-  .hide-btn {
+  .chip-btn {
     background: none; border: none; padding: 0; cursor: pointer;
     font: inherit; color: inherit; display: flex; align-items: center; gap: 4px; user-select: none;
   }
-  .hide-btn:hover { color: var(--primary-color); }
-  .hide-btn.armed, .hide-btn.armed:hover { color: var(--error-color); }
+  .chip-btn:hover { color: var(--primary-color); }
+  .chip-btn.armed, .chip-btn.armed:hover { color: var(--error-color); }
   /* Same chip-row shape as .carrier above the fold (icon+text chips
      separated by .carrier-sep's '·'), just placed in the detail section. */
   .detail-chips {
@@ -2862,7 +2868,7 @@ function attachImageRetry(img, hass, entityId, originalUrl, onGiveUp) {
   );
 }
 
-function renderRow(item, show, tr, openItems, hass, hideTrackerEntity, onHide) {
+function renderRow(item, show, tr, openItems, hass, hideTrackerEntity, onHide, onRename) {
   const hex  = item.color || 'grey';
   const days = (!item.delivered && item.deliveryDate) ? daysUntil(item.deliveryDate) : null;
 
@@ -3088,7 +3094,7 @@ function renderRow(item, show, tr, openItems, hass, hideTrackerEntity, onHide) {
     // guard against hiding a package by accident.
     let hideBtn = null;
     if (hideTrackerEntity && item.dedupKey) {
-      hideBtn = mk('button', 'hide-btn');
+      hideBtn = mk('button', 'chip-btn');
       const hideIco = mkIcon('mdi:eye-off-outline', { size: '13px' });
       const hideLabel = document.createTextNode(tr.hide_button);
       hideBtn.appendChild(hideIco);
@@ -3112,14 +3118,31 @@ function renderRow(item, show, tr, openItems, hass, hideTrackerEntity, onHide) {
         onHide(item);
       });
     }
+    // Rename button: only when the item's own integration actually offers
+    // update_contents (generic capability check via hass.services, same
+    // pattern PR #17 used for untrack_parcel -- not every integration has
+    // it, so no hardcoded carrier list) and there's a real trackingCode to
+    // pass as that service's own required tracking_code field (so never for
+    // a mail item, which has no tracking code of its own at all).
+    let renameBtn = null;
+    if (item.trackingCode && hass?.services?.[item.integration]?.update_contents) {
+      renameBtn = mk('button', 'chip-btn');
+      renameBtn.appendChild(mkIcon('mdi:pencil-outline', { size: '13px' }));
+      renameBtn.appendChild(document.createTextNode(tr.rename_button));
+      renameBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onRename(item);
+      });
+    }
     // Same chip row shape as the main row's own carrier/letterbox/recipient
     // line above (icon + text chips, separated by the same '·' as
     // .carrier-sep) instead of each getting its own full-width row.
-    if (tc || hideBtn) {
+    if (tc || renameBtn || hideBtn) {
       const chips = mk('div', 'detail-chips');
       let chipShown = false;
       const addSep = () => { if (chipShown) chips.appendChild(mk('span', 'carrier-sep', '·')); chipShown = true; };
       if (tc) { addSep(); chips.appendChild(tc); }
+      if (renameBtn) { addSep(); chips.appendChild(renameBtn); }
       if (hideBtn) { addSep(); chips.appendChild(hideBtn); }
       detail.appendChild(chips);
     }
@@ -3401,6 +3424,61 @@ class PackageTrackerCard extends HTMLElement {
     this._render();
   }
 
+  // ha-dialog wraps a real native <dialog> (confirmed against home-
+  // assistant/webawesome's own dialog.ts, which calls showModal() on it),
+  // so it renders in the browser's own top layer regardless of where it's
+  // attached -- appending it inside this card's own shadow root still
+  // overlays correctly above the rest of the dashboard, no z-index tricks
+  // needed. Already globally registered by the time any card renders, so
+  // no import of our own is needed to use it.
+  _openRenameDialog(item) {
+    const tr = resolveTr(this._hass.language);
+    const dialog = document.createElement('ha-dialog');
+    dialog.setAttribute('header-title', tr.rename_dialog_title);
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.value = item.name || '';
+    input.placeholder = tr.rename_dialog_placeholder;
+    Object.assign(input.style, {
+      width: '100%', boxSizing: 'border-box', padding: '8px', font: 'inherit',
+      border: '1px solid var(--divider-color)', borderRadius: '4px',
+      background: 'var(--card-background-color)', color: 'var(--primary-text-color)',
+    });
+    dialog.appendChild(input);
+
+    const footer = document.createElement('div');
+    footer.slot = 'footer';
+    Object.assign(footer.style, { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.textContent = tr.rename_dialog_cancel;
+    // data-dialog="close" is ha-dialog's own declarative close affordance
+    // (see its own doc comment) -- no manual open-state bookkeeping needed.
+    cancelBtn.dataset.dialog = 'close';
+    Object.assign(cancelBtn.style, { background: 'none', border: 'none', font: 'inherit', color: 'var(--secondary-text-color)', cursor: 'pointer', padding: '8px' });
+
+    const saveBtn = document.createElement('button');
+    saveBtn.textContent = tr.rename_dialog_save;
+    saveBtn.dataset.dialog = 'close';
+    Object.assign(saveBtn.style, { background: 'none', border: 'none', font: 'inherit', fontWeight: 'bold', color: 'var(--primary-color)', cursor: 'pointer', padding: '8px' });
+    saveBtn.addEventListener('click', () => {
+      // An empty contents resets to automatic: resolveCanonicalName's own
+      // fallback chain already treats a falsy p.contents the same as it
+      // never having been set.
+      this._hass.callService(item.integration, 'update_contents', {
+        tracking_code: item.trackingCode, contents: input.value.trim(),
+      }).catch(() => {});
+    });
+
+    footer.appendChild(cancelBtn);
+    footer.appendChild(saveBtn);
+    dialog.appendChild(footer);
+    dialog.addEventListener('closed', () => dialog.remove());
+    this.shadowRoot.appendChild(dialog);
+    dialog.open = true;
+  }
+
   _collectItems() {
     const lang = this._hass.language || 'en';
     const ctx   = { tr: resolveTr(lang), hass: this._hass };
@@ -3576,7 +3654,7 @@ class PackageTrackerCard extends HTMLElement {
     }
 
     const buildRow = (item) => {
-      const row = renderRow(item, show, tr, this._openItems, this._hass, this._config.hide_tracker_entity, (it) => this._hideParcel(it));
+      const row = renderRow(item, show, tr, this._openItems, this._hass, this._config.hide_tracker_entity, (it) => this._hideParcel(it), (it) => this._openRenameDialog(it));
       const clickableIcon = row.querySelector('.icon-wrap.clickable');
       if (clickableIcon) {
         const chevronBtn = row.querySelector('.chevron-btn');
