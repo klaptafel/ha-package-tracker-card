@@ -27,11 +27,13 @@ A Home Assistant Lovelace card that shows your packages from multiple carrier in
 
 ## Installation
 
+<!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository inside the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=klaptafel&repository=ha-package-tracker-card&category=plugin)
 
 1. Go to **Marketplace** → three-dot menu → **Custom repositories**.
 2. Enter `https://github.com/klaptafel/ha-package-tracker-card`, category **Dashboard**, click **Add**.
 3. Find **Package Tracker Card** and click **Download**.
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
