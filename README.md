@@ -62,7 +62,8 @@ Sharing one card between several people? Some carriers already report who a pack
 | `direction`   | -       | `incoming` or `outgoing`.                                                                      |
 | `carriers`    | -       | Filter by one or more carrier codes, e.g. `[dpdgpcode]`. The editor offers these as a dropdown populated from your own sources; easier than looking codes up. The older singular `carrier` (string) still works for existing configs. |
 | `slot_active` | `false` | Active delivery window only.                                                                   |
-| `date`        | -       | Relative day. `0` = today, `1` = tomorrow, `-1` = yesterday.                                    |
+| `date_from`   | -       | Relative day, range start. `0` = today, `1` = tomorrow, `-1` = yesterday. Leave empty for no lower bound. The older single-day `date` still works for existing configs (same value on both ends). |
+| `date_to`     | -       | Relative day, range end. Same scale as `date_from`. Leave empty for no upper bound.             |
 
 ### Hiding packages
 

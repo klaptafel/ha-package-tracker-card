@@ -1,4 +1,4 @@
-const CARD_VERSION = '2.8.0';
+const CARD_VERSION = '2.9.0-beta.1';
 
 // ─── Carriers ─────────────────────────────────────────────────────────────────
 // Canonical carrier list: one entry per real-world carrier, each with its
@@ -463,7 +463,7 @@ const TRANSLATIONS = {
     behaviour: 'Behaviour',
     filter_status: 'Status', enroute: 'En route', delivered: 'Delivered', all: 'All',
     filter_direction: 'Direction', incoming: 'Incoming', outgoing: 'Outgoing',
-    filter_date_label: 'Specific day', filter_date: 'Date', filter_date_desc: '0 = today  ·  -1 = yesterday  ·  1 = tomorrow  ·  Empty = no filter',
+    filter_date: 'Day range', filter_date_from_label: 'From', filter_date_to_label: 'To', filter_date_desc: '0 = today  ·  -1 = yesterday  ·  1 = tomorrow',
     filter_slot: 'Time slot', filter_slot_active: 'Active delivery window only', filter_slot_desc: 'Show only packages whose delivery window is currently active', filter_slot_requires_enroute: 'Set Status filter to En route to enable this.',
     hide_tracker_entity: 'Hidden packages', hide_tracker_entity_label: 'To-do list',
     hide_tracker_entity_desc: 'A to-do list used to remember which packages you have hidden.',
@@ -554,7 +554,7 @@ const TRANSLATIONS = {
     behaviour: 'Gedrag',
     filter_status: 'Status', enroute: 'Onderweg', delivered: 'Bezorgd', all: 'Alles',
     filter_direction: 'Richting', incoming: 'Ontvangen', outgoing: 'Verstuurd',
-    filter_date_label: 'Specifieke dag', filter_date: 'Datum', filter_date_desc: '0 = vandaag  ·  -1 = gisteren  ·  1 = morgen  ·  Leeg = geen filter',
+    filter_date: 'Dagbereik', filter_date_from_label: 'Van', filter_date_to_label: 'Tot', filter_date_desc: '0 = vandaag  ·  -1 = gisteren  ·  1 = morgen',
     filter_slot: 'Tijdslot', filter_slot_active: 'Alleen actief leveringstijdslot', filter_slot_desc: 'Toont alleen pakketjes waarvan het leveringstijdslot op dit moment actief is', filter_slot_requires_enroute: 'Stel de Status filter in op Onderweg om dit in te schakelen.',
     hide_tracker_entity: 'Verborgen pakketten', hide_tracker_entity_label: 'To-do-lijst',
     hide_tracker_entity_desc: 'Een to-do-lijst die onthoudt welke pakketten je verborgen hebt.',
@@ -646,7 +646,7 @@ const TRANSLATIONS = {
     behaviour: 'Chování',
     filter_status: 'Stav', enroute: 'Na cestě', delivered: 'Doručeno', all: 'Vše',
     filter_direction: 'Směr', incoming: 'Příchozí', outgoing: 'Odchozí',
-    filter_date_label: 'Konkrétní den', filter_date: 'Datum', filter_date_desc: '0 = dnes  ·  -1 = včera  ·  1 = zítra  ·  Prázdné = bez filtru',
+    filter_date: 'Rozsah dnů', filter_date_from_label: 'Od', filter_date_to_label: 'Do', filter_date_desc: '0 = dnes  ·  -1 = včera  ·  1 = zítra',
     filter_slot: 'Časové okno', filter_slot_active: 'Pouze aktivní doručovací okno', filter_slot_desc: 'Zobrazit pouze zásilky, jejichž doručovací okno je právě aktivní', filter_slot_requires_enroute: 'Pro povolení nastavte filtr Stav na „Na cestě".',
     filter_carrier: 'Dopravce', carrier_code: 'Dopravci', carrier_code_desc: 'Zobrazit pouze zásilky od vybraných dopravců',
     carrier_code_empty: 'Zatím nebyli zjištěni žádní dopravci; nejprve přidejte zdroj',
@@ -730,7 +730,7 @@ const TRANSLATIONS = {
     behaviour: 'Verhalten',
     filter_status: 'Status', enroute: 'Unterwegs', delivered: 'Zugestellt', all: 'Alle',
     filter_direction: 'Richtung', incoming: 'Eingehend', outgoing: 'Ausgehend',
-    filter_date_label: 'Bestimmter Tag', filter_date: 'Datum', filter_date_desc: '0 = heute  ·  -1 = gestern  ·  1 = morgen  ·  Leer = kein Filter',
+    filter_date: 'Tagesbereich', filter_date_from_label: 'Von', filter_date_to_label: 'Bis', filter_date_desc: '0 = heute  ·  -1 = gestern  ·  1 = morgen',
     filter_slot: 'Zeitfenster', filter_slot_active: 'Nur aktives Lieferzeitfenster', filter_slot_desc: 'Zeigt nur Pakete, deren Lieferzeitfenster gerade aktiv ist', filter_slot_requires_enroute: 'Stelle den Status-Filter auf Unterwegs, um dies zu aktivieren.',
     filter_carrier: 'Zustelldienst', carrier_code: 'Zustelldienste', carrier_code_desc: 'Nur Pakete von ausgewählten Zustelldiensten anzeigen',
     carrier_code_empty: 'Noch keine Zustelldienste erkannt; füge zuerst eine Quelle hinzu',
@@ -2489,6 +2489,21 @@ function filterCarriers(filter) {
   return [];
 }
 
+// Reads the day-range filter as {from, to} (each possibly undefined, same
+// "open-ended" meaning on either side as the day-range filter itself: no
+// lower/upper bound). Falls back to the legacy single-day `filter.date` for
+// older saved configs -- same value on both ends, reproducing its old
+// "exact day" behavior exactly.
+function filterDateRange(filter) {
+  const hasFrom = filter.date_from !== undefined && filter.date_from !== null;
+  const hasTo = filter.date_to !== undefined && filter.date_to !== null;
+  if (hasFrom || hasTo) {
+    return { from: hasFrom ? filter.date_from : undefined, to: hasTo ? filter.date_to : undefined };
+  }
+  if (filter.date !== undefined && filter.date !== null) return { from: filter.date, to: filter.date };
+  return { from: undefined, to: undefined };
+}
+
 function applyFilter(items, filter) {
   if (!filter) return items;
   let r = items;
@@ -2505,9 +2520,17 @@ function applyFilter(items, filter) {
     const set = new Set(carrierList.flatMap(c => c.toLowerCase().split(',')));
     r = r.filter(i => i.carrierCode && set.has(i.carrierCode.toLowerCase()));
   }
-  if (filter.date !== undefined && filter.date !== null) {
-    const t = Number(filter.date);
-    if (!isNaN(t)) r = r.filter(i => i.deliveryDate && daysUntil(i.deliveryDate) === t);
+  const { from: dateFrom, to: dateTo } = filterDateRange(filter);
+  if (dateFrom !== undefined || dateTo !== undefined) {
+    const from = dateFrom !== undefined ? Number(dateFrom) : null;
+    const to = dateTo !== undefined ? Number(dateTo) : null;
+    r = r.filter(i => {
+      if (!i.deliveryDate) return false;
+      const d = daysUntil(i.deliveryDate);
+      if (from !== null && !isNaN(from) && d < from) return false;
+      if (to !== null && !isNaN(to) && d > to) return false;
+      return true;
+    });
   }
   if (filter.direction && filter.direction !== 'all') {
     r = r.filter(i => i.direction === filter.direction);
@@ -4584,10 +4607,37 @@ class PackageTrackerCardEditor extends HTMLElement {
     slotGroup.appendChild(slotRow);
     advContent.appendChild(slotGroup);
 
-    // Specific day
+    // Day range
     advContent.appendChild(Object.assign(document.createElement('div'), { className: 'section-label', textContent: uiTr.filter_date }));
     const dateGroup = document.createElement('div'); dateGroup.className = 'settings-group';
-    dateGroup.appendChild(this._mkNumberRow(uiTr.filter_date_label, filter.date, null, null, '', uiTr.filter_date_desc, (val) => updNoRender('date', val !== '' ? Number(val) : undefined)));
+    const dateRange = filterDateRange(filter);
+    // Writes date_from/date_to and drops the legacy single-day `date` key
+    // once either new field is touched -- same "clean up on touch" the
+    // carrier field above already does for its own legacy singular key.
+    const updDateRange = (key, val) => {
+      const f = { ...filter };
+      // Migrating away from the legacy single-day `date`: seed both new
+      // fields from it first, so editing only one of From/To doesn't
+      // silently drop the other's implied bound (both used to equal the
+      // same `date`) -- e.g. date:0 edited only on "To" must stay "today
+      // onward", not suddenly become "no lower bound at all".
+      if (f.date !== undefined && f.date_from === undefined && f.date_to === undefined) {
+        f.date_from = f.date;
+        f.date_to = f.date;
+      }
+      if (val !== '' && val !== undefined) f[key] = Number(val); else delete f[key];
+      delete f.date;
+      saveNoRender(f);
+    };
+    // Built via _mkFormRow directly, not _mkNumberRow: that helper's own
+    // `value ?? 0` would show "0" for a genuinely unset bound too, making
+    // it indistinguishable from an explicit 0 ("today") and impossible to
+    // tell apart once typed -- here an unset bound stays a truly empty box.
+    // Same reasoning for -9999/9999 as explicit bounds instead of relying
+    // on a helper default: needed so -1 ("yesterday") stays enterable.
+    const dateSelector = { number: { min: -9999, max: 9999, step: 1, mode: 'box' } };
+    dateGroup.appendChild(this._mkFormRow(uiTr.filter_date_from_label, dateSelector, dateRange.from, (val) => updDateRange('date_from', val)));
+    dateGroup.appendChild(this._mkFormRow(uiTr.filter_date_to_label, dateSelector, dateRange.to, (val) => updDateRange('date_to', val), { description: uiTr.filter_date_desc }));
     advContent.appendChild(dateGroup);
 
     // Hidden packages: a todo-domain helper used purely as storage for
